@@ -38,6 +38,10 @@ public class MainActivity extends android.app.Activity {
 
     private TextView status;
     private Button toggle;
+    /** The published hash the user was last asked about, for the life of this process:
+     * onResume also fires on the way back from the file picker and the battery dialog,
+     * and "Later" has to mean later, not "ask again in four seconds". */
+    private static String offeredHash;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -117,7 +121,9 @@ public class MainActivity extends android.app.Activity {
                     .show();
             return true;
         });
-        root.addView(update);
+        // Directly under Start/Stop, not last in the column: testers were not updating,
+        // and a button at the bottom of a scrolling list is one nobody finds.
+        root.addView(update, root.indexOfChild(toggle) + 1);
 
         // SCROLLED, because `root` is a vertical LinearLayout and the window height is
         // all it gets: children past the bottom edge are not scrolled off, they are
@@ -150,6 +156,7 @@ public class MainActivity extends android.app.Activity {
             prefs.edit().putBoolean("asked_battery", true).apply();
             requestBatteryExemption();
         }
+        UpdateCheckJob.schedule(this);
         refresh();
     }
 
@@ -157,6 +164,29 @@ public class MainActivity extends android.app.Activity {
     protected void onResume() {
         super.onResume();
         refresh();
+        offerUpdateIfBehind();
+    }
+
+    /** On opening the app (or arriving from the update notification): if a newer build
+     * is published, say so and offer it. Accepting runs the ordinary "Check for updates"
+     * path, so there is exactly one way an update gets applied. */
+    private void offerUpdateIfBehind() {
+        new Thread(() -> {
+            String hash = UpdateManager.newerHash(this);
+            runOnUiThread(() -> {
+                UpdateCheckJob.showOrClear(this, hash);
+                if (hash == null || hash.equals(offeredHash) || isFinishing()) return;
+                offeredHash = hash;
+                new AlertDialog.Builder(this)
+                        .setTitle("Update available")
+                        .setMessage("You are not on the newest server version ("
+                                  + hash.substring(0, 12) + "). Update now? Your account "
+                                  + "and imported assets are not touched.")
+                        .setPositiveButton("Update", (d, w) -> runUpdateCheck())
+                        .setNegativeButton("Later", null)
+                        .show();
+            });
+        }, "update-look").start();
     }
 
     private void onToggle() {
@@ -485,6 +515,7 @@ public class MainActivity extends android.app.Activity {
                                        Toast.LENGTH_LONG).show();
                         break;
                     case APPLIED:
+                        UpdateCheckJob.showOrClear(this, null);
                         new AlertDialog.Builder(this)
                                 .setTitle("Update applied")
                                 .setMessage(r.detail + "\n\nAccount and imported assets are "

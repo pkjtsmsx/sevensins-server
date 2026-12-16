@@ -109,7 +109,7 @@ public class ServerService extends Service {
                 : new Notification.Builder(this);
         return b.setContentTitle("Seven Sins Host")
                 .setContentText(text)
-                .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setSmallIcon(R.drawable.ic_server)
                 .setContentIntent(open)
                 .setOngoing(true)
                 .build();

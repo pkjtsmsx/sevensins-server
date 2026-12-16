@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status-bar icon for the ongoing "server running" notification: the same 7 as
+     ic_update_available, centred, without the up-arrow. Keep the two glyphs in step. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M6.5,4H17.5V6.4L12.7,20H9.7L14.2,6.9H6.5Z"/>
+</vector>

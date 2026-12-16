@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status-bar icon for "a newer server build is published": the game's 7 with an
+     up-arrow beside it. Our own glyph on purpose - a stock Android icon (download, sync)
+     reads as the system doing something, and nothing is until the user taps Update.
+     Notification small icons are drawn as a single-colour silhouette, so only the shape
+     matters; the fill colour here is ignored. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 7 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M3,4H14V6.4L9.2,20H6.2L10.7,6.9H3Z"/>
+    <!-- up arrow -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M18,9L22.5,14.2H19.5V20H16.5V14.2H13.5Z"/>
+</vector>

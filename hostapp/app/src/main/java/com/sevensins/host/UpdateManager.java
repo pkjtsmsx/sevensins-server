@@ -99,6 +99,27 @@ class UpdateManager {
         return !active.exists() || active.delete();
     }
 
+    /** Looks, never touches: the short hash of the published build when it is NOT the
+     * one active here, else null. Null also covers "no channel" and "could not reach
+     * it" -- a background check that cannot tell must stay quiet, not cry update.
+     *
+     * Same comparison checkAndApply makes, so the two can never disagree about "newest".
+     * Known ceiling: an install still on its SHIPPED code has no active hash, so it
+     * reads as behind even when the APK was built from the very commit that is
+     * published. Accepting once applies identical code and settles it; baking the
+     * shipped zip's hash into BuildConfig would remove that one redundant prompt. */
+    static String newerHash(Context ctx) {
+        if (!channelConfigured()) return null;
+        try {
+            String latest = new JSONObject(httpGetString(UPDATE_URL + "update.json"))
+                    .getString("sha256").substring(0, 16);
+            return latest.equalsIgnoreCase(readActiveHash(updateRoot(ctx))) ? null : latest;
+        } catch (Exception e) {
+            Log.i(TAG, "update look failed: " + e);
+            return null;
+        }
+    }
+
     static Result checkAndApply(Context ctx, String baseUrl) {
         String base = baseUrl.endsWith("/") ? baseUrl : baseUrl + "/";
         File root = updateRoot(ctx);
