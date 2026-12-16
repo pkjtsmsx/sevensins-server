@@ -161,6 +161,11 @@ MAX_SLOTS = 5          # design mob lists are always 5 CSV slots
 # which with a 2-character tutorial party (101, 102) makes 103 the first mob.
 ORDER_BASE = 101
 
+# The tutorial fight (campaign 1-1) and the enemy formation seat its "Tap!" bubble is
+# drawn over. See Battle._seat_tutorial_target.
+TUTORIAL_STAGE_ID = 1101
+TUTORIAL_TARGET_SEAT = 2
+
 
 _ratio_cache = {}
 _level_cache = {}
@@ -2466,7 +2471,40 @@ class Battle:
             order = str(self.enemy_order_base + slot)
             index = ENEMY_SLOTS[slot] if slot < len(ENEMY_SLOTS) else slot
             self.units[order] = Unit(order, int(part), TEAM_ENEMY, index, lv=level)
+        self._seat_tutorial_target()
         self._mark_elite()
+
+    def _seat_tutorial_target(self):
+        """Stand the tutorial's forced target inside the client's "Tap!" bubble.
+
+        DESIGN CHOICE, tutorial-only (owner's call, 2026-12-16: this is the one fight
+        where mob placement matters). The bubble does not follow a unit: on an emulator
+        it sat on the top-back enemy while AttackState.CheckForceTutorial (see
+        ORDER_BASE) only accepted a tap on order "103" -- which `index = slot` stands in
+        the MIDDLE, because formation row 499 puts enemy index 0 there and index 2 at
+        the top-back. Reported as "tapping the highlighted enemy does nothing, I have to
+        tap the one below it". The bubble is a fixed overlay, read from the 2.2.7 binary:
+        PanelTutorial.OpenTutorial (0x17A2E8C) activates child `index` of the `_battleObj`
+        prefab and looks up no unit, and CheckForceTutorial (0x17FAC68) step 3 passes
+        only when that panel's index is 1 and the tapped order equals the literal "103".
+        Where the prefab child sits on screen is NOT in the code; seat 2 is from the
+        emulator screenshot.
+
+        So the lead mob swaps seats with whoever holds TUTORIAL_TARGET_SEAT. A swap, not
+        an assignment, so no two units ever share a seat. Wave 1 only: the forced tap is
+        the fight's first action. Not applied under SEVENSINS_ESLOTS, which is a
+        calibration sweep that wants exactly the seats it was given.
+        """
+        if self.stage_id != TUTORIAL_STAGE_ID or self.wave != 1 or ENEMY_SLOTS:
+            return
+        lead = self.units.get(str(self.enemy_order_base))
+        if lead is None or lead.index == TUTORIAL_TARGET_SEAT:
+            return
+        for unit in self.units.values():
+            if unit.team == TEAM_ENEMY and unit.index == TUTORIAL_TARGET_SEAT:
+                unit.index = lead.index
+                break
+        lead.index = TUTORIAL_TARGET_SEAT
 
     # Stage sets whose LAST wave is a boss fight, by `_dmap_id`. OWNER-SET (see the
     # note at ELITE_ON_BOSS_WAVE): chosen to match what the game showed -- the daily
