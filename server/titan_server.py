@@ -1433,7 +1433,38 @@ def battle_replies(battle, cmd, intargs, strargs, state=None, uid=""):
         if held:
             log(f"    -> out-of-band death answered the judge on its own "
                 f"({len(battle._pending_dot_deaths)} more queued); the client will "
-                f"judge again once it has played it")
+                f"ask for StartTurn once it has played it")
+            # THE CLIENT DOES NOT JUDGE AGAIN OFF AN ATTACK -- IT ASKS FOR STARTTURN.
+            # Every Attack it performs ends in TurnEnd, which sends REQ_START_TURN and
+            # judges only once that is answered. An ordinary attack reply comes out of
+            # `end_turn`, which closes the turn, so that StartTurn is answered. This push
+            # is the one Attack that does NOT pass through `end_turn`: the turn the
+            # previous StartTurn opened was still marked open, the client's StartTurn was
+            # dropped as a "repeat request", and nothing was ever sent again.
+            #
+            # Played on an emulator, 2026-12-16, tutorial on a fresh account, against the
+            # published build of the commit that added this branch: Blink Slash killed
+            # 103, the client sent 101 then 200, this branch answered the 200 with 104's
+            # death, the client drew it and sent 101 -- "turn already open, ignoring
+            # repeat request" -- and the watchdog logged BATTLE STALL 30s later with 105
+            # at full HP. That commit's own replay recorded "the client sent StartTurn
+            # and judged again"; this log shows a 101 arriving BEFORE the 200 as well,
+            # and that one is what left the turn open.
+            #
+            # Read from the 2.2.7 binary afterwards, and it is unconditional:
+            #   BattleStateMachine.OnAttack (0x17F90C4) -> SetPerformNext(8), Transit(6).
+            #   PerformState.OnPerformEnd (0x196ABC8), nextKey 8 -> Transit(8), TurnEnd.
+            #   TurnEndState.OnEnter (0x196E268) -> PanelBattle.DelayServerRPCStartTurn,
+            #     whose MoveNext (0x16A5AC4) waits 0.15s and calls ServerRPCStartTurn.
+            # ServerRPCJudge is only ever sent from OnPerformEnd with nextKey 4, which is
+            # what HandleStartTurn (0x1689FB4) sets for intargs[0] != 1. So an Attack is
+            # always followed by 101, never by 200. One cost of pushing a death as an
+            # Attack, not addressed here: TurnEnd also runs UpdateStatusRound on
+            # GetFirst(), so the acting unit's status counters tick once on the client
+            # for a turn nobody took.
+            #
+            # So the turn is closed here, and the StartTurn that follows re-opens it.
+            battle.turn_open = False
             return [battle_msg(bt.CMD_ATTACK, [], [j]) for j in held]
     msgs = _battle_replies(battle, cmd, intargs, strargs, state, uid)
     # ONE ATTACK PUSH PER REPLY, and the reason is in the client's state machine.

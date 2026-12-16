@@ -156,6 +156,23 @@ def drive_fights(n=40, cap=60):
                            f"other ask to be told on")
             return msgs
 
+        #  3. THE STARTTURN THAT FOLLOWS A PERFORMED ATTACK MUST BE ANSWERED. Every
+        #     Attack the client performs ends in TurnEnd, which asks for StartTurn and
+        #     judges only after the answer. This driver used to clear `turn_open` BY
+        #     HAND after a Judge that returned an attack, which is the server's job --
+        #     and so it could not see the one attack push that left the turn open: the
+        #     lone out-of-band death. The client's StartTurn was dropped as a repeat and
+        #     the tutorial hung on an emulator (2026-12-16) with one enemy at full HP.
+        #     The driver now asks the way the client does and never touches the flag.
+
+        def start_turn_after_attack():
+            if not (b.team_alive(bt.TEAM_PLAYER) and b.team_alive(bt.TEAM_ENEMY)):
+                return
+            if not rpc(bt.REQ_START_TURN, [0]):
+                hit.append(f"seed {seed} stage {b.stage_id} wave {b.wave} "
+                           f"round {b.round}: the StartTurn after a performed attack "
+                           f"got no answer -- the client waits on it forever")
+
         rpc(bt.REQ_READY, [0])
         for _ in range(cap):
             if hit:
@@ -179,7 +196,18 @@ def drive_fights(n=40, cap=60):
             # own off the back of one. Driving it as though it could is what made this
             # sweep report a death "owed twice" that no client could ever have been owed.
             if any(getattr(m, "cmd", None) == bt.CMD_ATTACK for m in judged):
-                b.turn_open = False
+                if any(getattr(m, "cmd", None) == bt.CMD_JUDGE for m in judged):
+                    # An out-of-band row riding AHEAD of the Judge in one reply.
+                    # Read from the 2.2.7 binary, not watched on a device: dispatch is
+                    # synchronous, so OnAttack starts the perform and OnJudge (0x17F8E34)
+                    # at once Transits to AttackState; PerformState.OnLeave (0x196AB20)
+                    # nulls the perform-end callback, so no TurnEnd runs and NO StartTurn
+                    # is sent -- the skill bar is simply up. Invariant 3 therefore does
+                    # not apply to this shape, and the flag is cleared by hand as this
+                    # driver always did.
+                    b.turn_open = False
+                else:
+                    start_turn_after_attack()
                 continue
             if b.player_turn() and not b.auto:
                 act = b.acting_unit()
@@ -188,6 +216,7 @@ def drive_fights(n=40, cap=60):
                 if act and foes:
                     rpc(bt.REQ_ATTACK, [rng.randint(1, 3)],
                         [act.order, rng.choice(foes)])
+                    start_turn_after_attack()
         bad += hit
     return bad
 
