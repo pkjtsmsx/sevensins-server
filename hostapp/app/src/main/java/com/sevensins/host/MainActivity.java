@@ -157,6 +157,7 @@ public class MainActivity extends android.app.Activity {
             requestBatteryExemption();
         }
         UpdateCheckJob.schedule(this);
+        UpdateManager.dropStaleSnapshot(this);   // so the status line names what will run
         refresh();
     }
 

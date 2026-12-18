@@ -99,21 +99,63 @@ class UpdateManager {
         return !active.exists() || active.delete();
     }
 
-    /** Looks, never touches: the short hash of the published build when it is NOT the
-     * one active here, else null. Null also covers "no channel" and "could not reach
-     * it" -- a background check that cannot tell must stay quiet, not cry update.
-     *
-     * Same comparison checkAndApply makes, so the two can never disagree about "newest".
-     * Known ceiling: an install still on its SHIPPED code has no active hash, so it
-     * reads as behind even when the APK was built from the very commit that is
-     * published. Accepting once applies identical code and settles it; baking the
-     * shipped zip's hash into BuildConfig would remove that one redundant prompt. */
+    /** Written beside each applied snapshot: the manifest's `built` (HEAD commit time of
+     * the code in it). Push a snapshot by hand over adb and you must write this too, or
+     * dropStaleSnapshot treats it as older than the shipped code and drops it. */
+    private static final String BUILT_FILE = "built.txt";
+
+    /** The `built` stamp of the active snapshot; 0 when it has none (applied by an app
+     * older than this file, or pushed by hand without one). */
+    private static long snapshotBuilt(File root, String hash) {
+        try (java.io.BufferedReader r = new java.io.BufferedReader(
+                new java.io.FileReader(new File(new File(root, hash), BUILT_FILE)))) {
+            return Long.parseLong(r.readLine().trim());
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    /** An active snapshot OLDER than the code this APK ships must not shadow it.
+     * main.py always prefers the snapshot, so a tester who had applied the 28 Oct update
+     * and then installed the 16 Dec APK kept running 28 Oct code -- the tutorial fixes
+     * the APK carried never loaded. Drops the pointer (as resetToShipped does) when the
+     * snapshot is older; an unstamped one is, by construction, from before this check.
+     * Called before every server start and every update look. */
+    static void dropStaleSnapshot(Context ctx) {
+        File root = updateRoot(ctx);
+        String active = readActiveHash(root);
+        if (active != null && snapshotBuilt(root, active) < BuildConfig.SHIPPED_BUILT) {
+            Log.i(TAG, "snapshot " + active + " is older than the shipped code; dropping it");
+            resetToShipped(ctx);
+        }
+    }
+
+    /** True when `manifest` describes a build strictly NEWER than the code that will run
+     * here. Hash inequality alone is not "newer": the 16 Dec APK shipped code newer than
+     * the published 28 Oct update, and offered that older build as an update. A manifest
+     * without `built` (published before this check) is never newer. Known ceiling: two
+     * different builds of the same commit (a dirty tree) compare equal, and neither is
+     * offered over the other. */
+    private static boolean isNewer(JSONObject manifest, File root) {
+        String hash = manifest.optString("sha256", "");
+        String active = readActiveHash(root);
+        if (active != null && hash.regionMatches(true, 0, active, 0, 16)) return false;
+        long local = active == null ? BuildConfig.SHIPPED_BUILT : snapshotBuilt(root, active);
+        return manifest.optLong("built", 0) > local;
+    }
+
+    /** Looks, never touches (beyond dropStaleSnapshot): the short hash of the published
+     * build when it is newer than what runs here, else null. Null also covers "no
+     * channel" and "could not reach it" -- a background check that cannot tell must stay
+     * quiet, not cry update. Same isNewer test as checkAndApply, so the two can never
+     * disagree about "newest". */
     static String newerHash(Context ctx) {
         if (!channelConfigured()) return null;
         try {
-            String latest = new JSONObject(httpGetString(UPDATE_URL + "update.json"))
-                    .getString("sha256").substring(0, 16);
-            return latest.equalsIgnoreCase(readActiveHash(updateRoot(ctx))) ? null : latest;
+            dropStaleSnapshot(ctx);
+            JSONObject manifest = new JSONObject(httpGetString(UPDATE_URL + "update.json"));
+            return isNewer(manifest, updateRoot(ctx))
+                    ? manifest.getString("sha256").substring(0, 16) : null;
         } catch (Exception e) {
             Log.i(TAG, "update look failed: " + e);
             return null;
@@ -131,9 +173,12 @@ class UpdateManager {
             String file = manifest.optString("file", "server_update.zip");
             String shortHash = sha256.substring(0, 16);
 
-            if (shortHash.equalsIgnoreCase(readActiveHash(root))) {
-                return new Result(Outcome.UP_TO_DATE,
-                        "already active: " + sha256.substring(0, 12));
+            dropStaleSnapshot(ctx);
+            if (!isNewer(manifest, root)) {
+                String active = readActiveHash(root);
+                return new Result(Outcome.UP_TO_DATE, active != null
+                        ? "already active: " + active.substring(0, Math.min(12, active.length()))
+                        : "the code this app shipped with is newest");
             }
             if (!root.isDirectory() && !root.mkdirs()) {
                 return new Result(Outcome.FAILED, "cannot create " + root);
@@ -165,6 +210,12 @@ class UpdateManager {
                     return new Result(Outcome.FAILED,
                             "extracted update is missing titan_server.py -- not activating");
                 }
+            }
+            // Stamp it (also on a reused dir, which may predate stamping) so isNewer and
+            // dropStaleSnapshot can order it against the next publish and the next APK.
+            try (FileOutputStream out = new FileOutputStream(new File(extractDir, BUILT_FILE))) {
+                out.write(String.valueOf(manifest.optLong("built", 0))
+                        .getBytes(StandardCharsets.UTF_8));
             }
 
             // Atomic write-then-rename: main.py reads active.txt at server-start time and

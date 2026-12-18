@@ -62,6 +62,7 @@ public class ServerService extends Service {
         new Thread(() -> {
             String status;
             try {
+                UpdateManager.dropStaleSnapshot(this);   // never run code older than shipped
                 PyObject main = python(this).getModule("main");
                 status = main.callAttr("start_server", getFilesDir().getAbsolutePath())
                         .toString();

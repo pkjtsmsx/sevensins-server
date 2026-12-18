@@ -41,6 +41,15 @@ if (!updateRepo) {
                      'building without a hot-update channel')
 }
 
+// Unix time of HEAD's commit; see SHIPPED_BUILT below. 0 outside a git checkout, which
+// makes every published build read as newer -- the old behaviour, never a build failure.
+def headCommitTime = 0L
+try {
+    def p = ['git', 'log', '-1', '--format=%ct'].execute(null, rootDir)
+    def out = p.text.trim()
+    if (p.waitFor() == 0 && out) headCommitTime = out.toLong()
+} catch (Exception ignored) {}
+
 // The file LIST lives in ../server_files.json, shared with tools/build_hostapp_update.py
 // (the hot-updater's build tool) so there is exactly one place that says what "the
 // server code" means. Before this split, `battle_effects` (added when the engine became
@@ -192,6 +201,12 @@ android {
         versionName '0.1'
         // Empty when unconfigured -- UpdateManager treats that as "no channel".
         buildConfigField 'String', 'UPDATE_REPO', "\"${updateRepo}\""
+        // When the SHIPPED server code was committed -- the same stamp
+        // tools/build_hostapp_update.py writes into update.json as `built`. UpdateManager
+        // only offers a published build strictly newer than this (or than the active
+        // snapshot's own stamp); before it, a hash mismatch alone counted as "newer" and
+        // the 16 Dec APK offered testers a downgrade to the 28 Oct update.
+        buildConfigField 'long', 'SHIPPED_BUILT', "${headCommitTime}L"
         // arm64 for real devices, x86_64 so it also runs on the development AVD.
         ndk { abiFilters 'arm64-v8a', 'x86_64' }
         python {

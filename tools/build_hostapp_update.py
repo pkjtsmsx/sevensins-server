@@ -187,6 +187,14 @@ def compile_battle_data():
                 print(f"   {line}")
 
 
+def head_commit_time():
+    """Unix time of HEAD's commit. Uncommitted edits do not move it, so a build from a
+    dirty tree is no "newer" than one from its HEAD -- publish from a commit."""
+    out = subprocess.run(["git", "log", "-1", "--format=%ct"], cwd=ROOT,
+                         capture_output=True, text=True, check=True).stdout.strip()
+    return int(out)
+
+
 def build(out_dir, compile_first=True):
     if compile_first:
         compile_battle_data()
@@ -226,8 +234,14 @@ def build(out_dir, compile_first=True):
     digest = sha256.hexdigest()
     size = os.path.getsize(zip_path)
 
+    # `built` gives the device an ORDER, which the sha256 cannot: the 16 Dec APK shipped
+    # code newer than the published 28 Oct update, compared hashes only, saw "different",
+    # and offered the older build as an update -- testers who tapped Update lost the
+    # tutorial fixes. The app now offers a build only if `built` is strictly greater than
+    # its own (BuildConfig.SHIPPED_BUILT, stamped the same way in app/build.gradle).
+    # HEAD's commit time rather than now(), so the manifest stays deterministic.
     manifest = {"sha256": digest, "size": size, "file": "server_update.zip",
-               "file_count": len(set(rels))}
+               "file_count": len(set(rels)), "built": head_commit_time()}
     with open(os.path.join(out_dir, "update.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
 
