@@ -7,6 +7,11 @@
     <!-- So the periodic update check (UpdateCheckJob, setPersisted) is still scheduled
          after a reboot without the app having to be opened first. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <!-- Android 14+ (targetSdk >= 34) throws SecurityException from JobScheduler.schedule
+         for a job with a network constraint unless the app holds this. Missing it crashed
+         the 16 Dec build on every launch; the API 31 emulator it was tested on does not
+         enforce the rule. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <!-- Without the battery exemption Android freezes the server while the GAME is in
          the foreground, and the game then hangs waiting on a socket that never answers.
          This is the single most important operational lesson from reTBHost. -->

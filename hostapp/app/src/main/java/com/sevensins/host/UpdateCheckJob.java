@@ -35,11 +35,18 @@ public class UpdateCheckJob extends JobService {
         if (!UpdateManager.channelConfigured()) return;
         JobScheduler js = ctx.getSystemService(JobScheduler.class);
         if (js.getPendingJob(JOB_ID) != null) return;
-        js.schedule(new JobInfo.Builder(JOB_ID, new ComponentName(ctx, UpdateCheckJob.class))
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                .setPeriodic(PERIOD_MS)
-                .setPersisted(true)        // survives a reboot; needs RECEIVE_BOOT_COMPLETED
-                .build());
+        // A reminder must never take the app down with it: this ran in onCreate and a
+        // SecurityException here (ACCESS_NETWORK_STATE missing, Android 14+) crashed the
+        // 16 Dec build on every launch. The popup in onResume still covers a failure.
+        try {
+            js.schedule(new JobInfo.Builder(JOB_ID, new ComponentName(ctx, UpdateCheckJob.class))
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)  // needs ACCESS_NETWORK_STATE
+                    .setPeriodic(PERIOD_MS)
+                    .setPersisted(true)    // survives a reboot; needs RECEIVE_BOOT_COMPLETED
+                    .build());
+        } catch (RuntimeException e) {
+            android.util.Log.w("UpdateCheckJob", "could not schedule update check", e);
+        }
     }
 
     @Override
